@@ -468,6 +468,34 @@ export type PublicBoard = {
  *  field state, and a board that showed it as outstanding would have the crew
  *  chasing a job they already finished. */
 const DONE_STATUSES = ["COMPLETED", "PENDING_PAYMENT", "CLOSED"] as const;
+
+/** NEVER OVERDUE — mirrored, value for value, from `NEVER_OVERDUE_STATUSES`
+ *  in `apps/web/src/lib/overdueRule.ts`, which is the app's canonical answer
+ *  to "is this overdue" and the rule behind the Job Overdue header alert and
+ *  the Jobs filter this board's count sends you to.
+ *
+ *  WRITTEN AS AN EXCLUSION BECAUSE THE RULE IS. An inclusion list that
+ *  merely looked close is what was here — `[SCHEDULED, IN_PROGRESS, PAUSED]`
+ *  — and it differed by one status nobody had thought about:
+ *  PROPOSAL_SUBMITTED. An estimate sent to a client and never resolved is
+ *  overdue by the canonical rule and was not by this one, so the board said
+ *  6 and its own destination listed 7. Being independently reasonable is not
+ *  a defence for a number you can click; it has to count the rows the other
+ *  screen will show. Agreement is checked by `mirror-types-build-gate`.
+ *
+ *  Note this is NOT `OFF_BOARD_STATUSES`. That one answers "may this appear
+ *  in today's visit list", where a sales proposal genuinely does not belong.
+ *  This answers "did we fail to finish this", where it does. */
+const NEVER_OVERDUE_STATUSES = [
+  "COMPLETED",
+  "CLOSED",
+  "ARCHIVED",
+  "ACCEPTED",
+  "REJECTED",
+  "CANCELED",
+  "STREAM_PAUSED",
+  "PENDING_PAYMENT",
+] as const;
 const ACTIVE_STATUSES = ["IN_PROGRESS", "PAUSED"] as const;
 
 /** The public counts are about WORK, so internal workflow rows — a reminder, a
@@ -563,15 +591,34 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
     }),
     // Anything scheduled before today that never finished. This is the queue
     // that actually costs money to ignore.
+    //
+    // SIXTY DAYS, AND SPLIT BY WORKFLOW — both to agree with the rest of the
+    // app rather than to be interesting.
+    //
+    // The window was 30 while `applyOverdue` in JobsTab — where this count
+    // SENDS you — looks back 60. A number you can click has to count the
+    // same rows its destination will show, or the click is a small betrayal:
+    // press "4 overdue", land on six.
+    //
+    // The split is the same one `src/lib/overdueRule.ts` makes on the web and
+    // for the same reason. That rule is the app's canonical answer to "is
+    // this overdue", and it yields TWO queues: "Job Overdue" for work at a
+    // property (STANDARD/ONE_OFF/ESTIMATE) and "Activities Overdue" for
+    // things the business owes itself (TASK/REMINDER/FOLLOWUP/EVENT). They
+    // have separate alerts, separate filters and separate fixes everywhere
+    // else. This board was quietly adding them together: 31 here against a
+    // header alert reading 22, with no way to see which rows made up the
+    // difference. `status` already excludes PENDING_PAYMENT and
+    // STREAM_PAUSED, which is what that rule's NEVER_OVERDUE set does.
     prisma.jobOccurrence.findMany({
       where: withPortfolio<Prisma.JobOccurrenceWhereInput>(
         {
-          startAt: { gte: etMidnight(etAddDays(dateKey, -30)), lt: dayStart },
-          status: { in: ["SCHEDULED", ...ACTIVE_STATUSES] },
+          startAt: { gte: etMidnight(etAddDays(dateKey, -60)), lt: dayStart },
+          status: { notIn: [...NEVER_OVERDUE_STATUSES] },
         },
         scope.occurrenceWhere ?? {},
       ),
-      select: { id: true },
+      select: { id: true, workflow: true },
     }),
     // A vehicle is "in use" while its mileage entry is still open — the driver
     // started a trip and has not closed it.
@@ -759,11 +806,23 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
       detail: unclaimed === 1 ? "a visit today has nobody on it" : "visits today with nobody on them",
     });
   }
-  if (overdue.length > 0) {
+  // TWO QUEUES, NAMED AS SUCH — see the note on the query above. Each row
+  // is something a reader can act on, and each has its own filter waiting at
+  // the other end, so they must not be added together here.
+  const overdueJobs = overdue.filter((o) => isFieldWork(o.workflow));
+  const overdueActivities = overdue.filter((o) => !isFieldWork(o.workflow));
+  if (overdueJobs.length > 0) {
     attention.push({
       kind: "overdue",
-      label: `${overdue.length} overdue`,
+      label: `${overdueJobs.length} overdue`,
       detail: "scheduled before today and never finished",
+    });
+  }
+  if (overdueActivities.length > 0) {
+    attention.push({
+      kind: "activities_overdue",
+      label: `${overdueActivities.length} ${overdueActivities.length === 1 ? "activity" : "activities"} overdue`,
+      detail: "a task, reminder or follow-up whose date has passed",
     });
   }
   if (assignedNotClockedIn.length > 0) {

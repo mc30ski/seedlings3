@@ -220,6 +220,12 @@ describe("[build-gate] the wall display recovers unattended", () => {
       OFF_BOARD_STATUSES: listOf("OFF_BOARD_STATUSES"),
       ACTIVE_STATUSES: listOf("ACTIVE_STATUSES"),
       DONE_STATUSES: listOf("DONE_STATUSES"),
+      // The overdue query's exclusion set, mirrored from the web's canonical
+      // overdue rule. It is a DIFFERENT question from OFF_BOARD_STATUSES —
+      // "did we fail to finish this" rather than "may this appear in today's
+      // list" — and it happens to exclude STREAM_PAUSED too, for its own
+      // reason: a stream held on purpose is not late.
+      NEVER_OVERDUE_STATUSES: listOf("NEVER_OVERDUE_STATUSES"),
     };
 
     // Every `status:` filter on an occurrence query in the builder, resolved

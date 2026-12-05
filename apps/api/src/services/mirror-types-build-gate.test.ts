@@ -276,6 +276,49 @@ describe("[build-gate] a mirror type matches what it says it mirrors", () => {
     }
   });
 
+  it("the board's never-overdue set matches the canonical overdue rule", () => {
+    // `apps/web/src/lib/overdueRule.ts` is the app's canonical answer to "is
+    // this overdue": it drives the Job Overdue header alert and the Jobs
+    // filter that Work → Now's overdue count SENDS you to. The board cannot
+    // import it — that file is web-side — so it keeps a copy, and a copy
+    // that drifts is the whole reason this gate file exists.
+    //
+    // THIS ALREADY BIT. The board had an INCLUSION list that merely looked
+    // equivalent (`SCHEDULED, IN_PROGRESS, PAUSED`) and differed by one
+    // status nobody had considered: PROPOSAL_SUBMITTED. The board counted 6
+    // where its own destination listed 7. A number a reader can press has to
+    // count the rows the other screen will show.
+    const web = readFileSync(join(WEB_LIB, "overdueRule.ts"), "utf-8");
+    const api = readFileSync(join(API_SRC, "services/displays.ts"), "utf-8");
+
+    const setOf = (src: string, name: string, opener: string): string[] | null => {
+      const m = new RegExp(`const ${name}[^=]*=\\s*${opener}([\\s\\S]*?)\\]`).exec(src);
+      if (!m) return null;
+      return [...m[1].matchAll(/"([A-Z_]+)"/g)].map((x) => x[1]).sort();
+    };
+    // web: `new Set([ … ])`; api: a plain `[ … ] as const`.
+    const w = setOf(web, "NEVER_OVERDUE_STATUSES", "new Set\\(\\[");
+    const a = setOf(api, "NEVER_OVERDUE_STATUSES", "\\[");
+    expect(w, "NEVER_OVERDUE_STATUSES not found in overdueRule.ts — renamed, or this gate is vacuous").not.toBeNull();
+    expect(a, "NEVER_OVERDUE_STATUSES not found in displays.ts — renamed, or this gate is vacuous").not.toBeNull();
+    expect(w!.length, "the web set parsed empty").toBeGreaterThan(3);
+    expect(
+      a,
+      "the board's never-overdue set differs from overdueRule.ts. The board's " +
+        "overdue count is clickable and lands on the Jobs filter that rule " +
+        "drives, so a difference here is a count that disagrees with the list " +
+        "it opens.",
+    ).toEqual(w);
+
+    // And it must be used as an EXCLUSION, like the rule it mirrors — an
+    // inclusion list reintroduces exactly the bug above.
+    expect(
+      api,
+      "the overdue query must exclude NEVER_OVERDUE_STATUSES rather than " +
+        "list the statuses it wants",
+    ).toMatch(/status:\s*\{\s*notIn:\s*\[\.\.\.NEVER_OVERDUE_STATUSES\]/);
+  });
+
   it("the field-work partition covers every OccurrenceWorkflow exactly once", () => {
     // `BoardJob.workflow` is typed `string` on the web and the enum on the
     // API — a real widening, waived in EQUIVALENT above on the strength of
