@@ -240,3 +240,46 @@ outlive a reseed, so no reseed is needed afterwards.
 
 A click on a thumbnail MUST `stopPropagation()`: the row navigates, so
 without it the click does both and the viewer unmounts as it opens.
+
+## 2026-11-23: the attention strip became clickable — and the count was wrong
+
+Asked only to make "1 overdue" clickable. Making it clickable is what
+exposed that the number did not match its own destination, in three ways.
+
+- **Overdue was TWO queues added together.** The app splits late work into
+  **Job Overdue** (STANDARD/ONE_OFF/ESTIMATE) and **Activities Overdue**
+  (TASK/REMINDER/FOLLOWUP/EVENT) — separate alerts, filters and fixes. The
+  board summed them: 9 where the header alert said 6. That also made it
+  unopenable in principle: no single filter means "jobs and activities". Now
+  two rows, two destinations.
+- **30-day window vs JobsTab's 60.** `applyOverdue` looks back 60; the board
+  looked back 30. Press "4", land on six.
+- **An inclusion list that merely resembled the canonical rule.** The board
+  used `[SCHEDULED, IN_PROGRESS, PAUSED]`; `overdueRule.ts` uses a
+  NEVER_OVERDUE exclusion set. They differ by **PROPOSAL_SUBMITTED** — a
+  sent, unresolved estimate is overdue by the canonical rule and was not by
+  the board's. Board said 6, destination listed 7.
+
+`NEVER_OVERDUE_STATUSES` is now mirrored value-for-value from
+`apps/web/src/lib/overdueRule.ts` and written as an **exclusion because the
+rule it mirrors is**; `mirror-types-build-gate` fails the build if they
+diverge or if it is rewritten as an inclusion list. Mutation-tested 4/4.
+
+**It is NOT `OFF_BOARD_STATUSES`, and both still exist.** Different
+questions: off-board is "may this appear in today's visit list" (a sales
+proposal may not); never-overdue is "did we fail to finish this" (it did).
+Collapsing them would be wrong in both directions.
+
+**`not_clocked_in` is deliberately not clickable** — people not work, no
+Jobs filter means it, names already in the panel below. A link-styled row
+that goes somewhere approximate costs the working rows their credibility.
+
+**My own held-stream gate caught this change** and refused to pass until
+taught about `NEVER_OVERDUE_STATUSES` — it declines to vouch for a status
+list it does not know, which is the behaviour that makes it worth having.
+
+**The reusable lesson:** *making a number clickable is a correctness test for
+the number.* Until there is a destination, "independently reasonable" is
+indistinguishable from "agrees with the rest of the app". Three separate
+divergences had been sitting in one count, all invisible while nothing could
+be pressed. See [[feedback_mutation_test_every_gate]].

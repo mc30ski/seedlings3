@@ -85,6 +85,51 @@ A single list cannot notice a value nobody added to it, so there are now two
 and `mirror-types-build-gate` fails the build unless they cover the enum
 exactly once each.
 
+## The attention strip, and where each row goes
+
+Every row that names a queue is pressable and lands on that queue's filter
+in Jobs — `overdue`, `activities overdue`, `unclaimed`. A count a reader
+cannot open is a chore, not a signal: it states a number and leaves them to
+go and find the rows by hand.
+
+`not_clocked_in` is deliberately *not* pressable. Its subject is people
+rather than work, no Jobs filter means it, and its names are already listed
+in the panel immediately below. A row styled like a link that led somewhere
+approximate would cost the rows that do work their credibility.
+
+### Overdue is TWO queues, and the board used to add them up
+
+The rest of the app splits late work in two — **Job Overdue** (work at a
+property: STANDARD/ONE_OFF/ESTIMATE) and **Activities Overdue** (things the
+business owes itself: TASK/REMINDER/FOLLOWUP/EVENT). Separate alerts,
+separate filters, separate fixes. This board reported their sum: 9 against a
+header alert reading 6, and no way to see which rows made up the difference.
+That also made the count unopenable even in principle, because there is no
+single filter meaning "jobs and activities".
+
+### The count must equal what its destination shows
+
+Two things had to change for the click to be honest, and both were cases of
+being independently reasonable rather than wrong:
+
+- **The window was 30 days**, while `applyOverdue` in JobsTab — where the
+  click lands — looks back 60. Press "4", land on six.
+- **The status filter was an inclusion list** (`SCHEDULED, IN_PROGRESS,
+  PAUSED`) that merely resembled the canonical rule. It differed by one
+  status nobody had considered: `PROPOSAL_SUBMITTED`. An estimate sent to a
+  client and never resolved is overdue by the canonical rule and was not by
+  this one, so the board said 6 and its own destination listed 7.
+
+So `NEVER_OVERDUE_STATUSES` in `displays.ts` is now mirrored value-for-value
+from `NEVER_OVERDUE_STATUSES` in `apps/web/src/lib/overdueRule.ts`, written
+as an **exclusion** because the rule it mirrors is, and checked by
+`mirror-types-build-gate`.
+
+Note it is NOT `OFF_BOARD_STATUSES`, which stays as it was. Those answer
+different questions: `OFF_BOARD_STATUSES` is "may this appear in today's
+visit list", where a sales proposal genuinely does not belong;
+`NEVER_OVERDUE_STATUSES` is "did we fail to finish this", where it does.
+
 ## Photos of today's finished work
 
 Each finished visit carries up to four thumbnails of what the crew actually

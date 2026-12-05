@@ -129,6 +129,51 @@ export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
     );
   }, []);
 
+  /**
+   * Where each attention row goes, and the flag JobsTab is listening for.
+   *
+   * These three filters already exist on JobsTab and are already reachable
+   * from the header alerts — this only gives the board's own counts the same
+   * destination, which is the whole point of showing a count somebody can
+   * act on. Same handoff as everywhere else: a localStorage flag for a cold
+   * mount, an event for a tab that is already mounted.
+   *
+   * `seedlings_jobs_workers` is cleared alongside, exactly as
+   * `goToOverdue` does in the shell: these counts are company-wide, so
+   * landing on a list still narrowed to one worker shows fewer rows than the
+   * number that was pressed.
+   *
+   * `not_clocked_in` is deliberately absent. It is the one row whose
+   * subject is people rather than work, its names are already listed in the
+   * panel directly below, and there is no Jobs filter that means it — a
+   * click that navigated somewhere approximate would be worse than one that
+   * does nothing.
+   */
+  const ATTENTION_DESTINATIONS: Record<string, { flag: string; event: string }> = {
+    overdue: { flag: "seedlings_jobs_showOverdue", event: "staffJobs:showOverdue" },
+    activities_overdue: {
+      flag: "seedlings_jobs_showActivitiesOverdue",
+      event: "staffJobs:showActivitiesOverdue",
+    },
+    unclaimed: { flag: "seedlings_jobs_showUnclaimed", event: "staffJobs:showUnclaimed" },
+  };
+
+  const openAttention = useCallback((kind: string) => {
+    const dest = ATTENTION_DESTINATIONS[kind];
+    if (!dest) return;
+    try {
+      localStorage.setItem(dest.flag, "1");
+      localStorage.setItem("seedlings_jobs_workers", JSON.stringify([]));
+    } catch {}
+    window.dispatchEvent(
+      new CustomEvent("navigate:staffTab", { detail: { tab: "jobs", remount: true } }),
+    );
+    // The remount consumes the flag on mount; the event covers the case
+    // where the reader was already on Jobs and nothing remounted.
+    setTimeout(() => window.dispatchEvent(new CustomEvent(dest.event)), 100);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const canStartWork = scope.can("work.claim") && canSeeTab("home", scope.can);
 
   // Local clock only. See CLOCK_TICK_MS.
@@ -393,15 +438,58 @@ export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
         <Card.Root variant="outline" borderColor="orange.emphasized" bg="orange.faint">
           <Card.Body px={3} py={2}>
             <VStack align="stretch" gap={1}>
-              {board.attention.map((a) => (
-                <HStack key={a.kind} gap={2} align="start" data-testid={`now-attention-${a.kind}`}>
-                  <Box color="orange.fg" flexShrink={0} mt="2px"><AlertTriangle size={14} /></Box>
-                  <Text fontSize="sm" color="orange.fg">
-                    <Box as="span" fontWeight="semibold">{a.label}</Box>
-                    {" — "}{a.detail}
-                  </Text>
-                </HStack>
-              ))}
+              {board.attention.map((a) => {
+                // Not every row has somewhere to go — see the note on
+                // ATTENTION_DESTINATIONS. The ones that do say so: pointer,
+                // hover, underline and an arrow. A row styled as a link that
+                // leads nowhere teaches people to stop pressing all of them.
+                const goes = a.kind in ATTENTION_DESTINATIONS;
+                return (
+                  <HStack
+                    key={a.kind}
+                    gap={2}
+                    align="start"
+                    px={1}
+                    mx={-1}
+                    borderRadius="sm"
+                    {...(goes
+                      ? {
+                          cursor: "pointer",
+                          role: "button",
+                          tabIndex: 0,
+                          _hover: { bg: "orange.subtle" },
+                          onClick: () => openAttention(a.kind),
+                          onKeyDown: (e: React.KeyboardEvent) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              openAttention(a.kind);
+                            }
+                          },
+                          "aria-label": `${a.label} — open these in Jobs`,
+                        }
+                      : {})}
+                    data-testid={`now-attention-${a.kind}`}
+                  >
+                    <Box color="orange.fg" flexShrink={0} mt="2px"><AlertTriangle size={14} /></Box>
+                    <Text fontSize="sm" color="orange.fg">
+                      <Box
+                        as="span"
+                        fontWeight="semibold"
+                        textDecoration={goes ? "underline" : undefined}
+                      >
+                        {a.label}
+                      </Box>
+                      {" — "}{a.detail}
+                    </Text>
+                    {goes && (
+                      <>
+                        <Box flex={1} />
+                        <Box color="orange.fg" flexShrink={0} mt="2px"><FiArrowRight size={13} /></Box>
+                      </>
+                    )}
+                  </HStack>
+                );
+              })}
             </VStack>
           </Card.Body>
         </Card.Root>

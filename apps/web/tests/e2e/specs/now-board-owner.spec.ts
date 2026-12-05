@@ -318,3 +318,67 @@ test("a visit row opens that visit, not just the Jobs tab", async ({ page }) => 
     "the pending-highlight key must be consumed by JobsTab",
   ).toBeNull();
 });
+
+test("an attention row opens the queue it is counting", async ({ page }) => {
+  // A count on an alert strip that cannot be opened is a chore, not a
+  // signal: the reader is told a number and left to go and find the rows
+  // themselves. Each row that HAS a destination must take you to the Jobs
+  // filter for that queue.
+  //
+  // Not asserted here but worth knowing why the row splits exist at all:
+  // "overdue" and "activities overdue" are separate queues everywhere else
+  // in this app, with separate alerts and separate filters. The board used
+  // to add them together, which made the number unopenable even in
+  // principle — there is no one filter that means "jobs and activities".
+  await gotoNowTab(page);
+
+  const overdue = page.locator('[data-testid="now-attention-overdue"]');
+  test.skip(
+    (await overdue.count()) === 0,
+    "nothing is overdue in this dataset — reseed; this test is about the " +
+      "row's destination, not about producing one",
+  );
+
+  await expect(overdue, "a row with a destination must look pressable").toHaveAttribute(
+    "role",
+    "button",
+  );
+  await overdue.click();
+
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("seedlings_staffTab")), {
+      timeout: 20_000,
+      message: "the overdue row must navigate to Jobs",
+    })
+    .toBe(JSON.stringify("jobs"));
+
+  // JobsTab shows its active filter as a chip. "Job Overdue" is the one
+  // this row means — "Activities Overdue" is a different queue and landing
+  // on it would be the silent near-miss this whole row-split exists to stop.
+  await expect(
+    page.getByText("Job Overdue", { exact: false }).first(),
+    "Jobs must open on the Job Overdue filter",
+  ).toBeVisible({ timeout: 30_000 });
+
+  // The handoff key is single-use, like every other one in this file.
+  expect(
+    await page.evaluate(() => localStorage.getItem("seedlings_jobs_showOverdue")),
+    "the overdue flag must be consumed by JobsTab",
+  ).toBeNull();
+});
+
+test("the row that has nowhere to go does not pretend otherwise", async ({ page }) => {
+  // `not_clocked_in` is about people, not work, and no Jobs filter means
+  // it. Its names are already listed in the panel just below. Styling it
+  // like the others would teach the reader that some alert rows silently do
+  // nothing, which costs the rows that DO work their credibility.
+  await gotoNowTab(page);
+
+  const row = page.locator('[data-testid="now-attention-not_clocked_in"]');
+  test.skip((await row.count()) === 0, "nobody is assigned-but-not-clocked-in in this dataset");
+
+  await expect(
+    row,
+    "the not-clocked-in row must not be dressed as a button",
+  ).not.toHaveAttribute("role", "button");
+});
