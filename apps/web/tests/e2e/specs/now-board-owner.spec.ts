@@ -382,3 +382,67 @@ test("the row that has nowhere to go does not pretend otherwise", async ({ page 
     "the not-clocked-in row must not be dressed as a button",
   ).not.toHaveAttribute("role", "button");
 });
+
+test("the day's photo strip opens a viewer spanning every job", async ({ page }) => {
+  // TWO PHOTO SURFACES, TWO DELIBERATELY DIFFERENT RANGES, and this test
+  // exists because they are trivial to conflate:
+  //
+  //   - a thumbnail ON A VISIT ROW opens that visit's photos only
+  //   - a thumbnail in TODAY'S PHOTOS opens every photo of the day
+  //
+  // Each viewer's range matches the thing that was clicked. Wiring both to
+  // one list would look fine on screen and quietly answer the wrong
+  // question in one of the two places, which no build gate can see.
+  await gotoNowTab(page);
+
+  const panel = page.locator('[data-testid="now-recent-photos"]');
+  await expect(panel).toBeVisible();
+
+  const tiles = await page.locator('[data-testid="now-recent-photo"]').count();
+  test.skip(tiles === 0, "no photos today in this dataset — reseed; this test is about the viewer's range");
+
+  // The strip is a glance, not the gallery.
+  expect(tiles, "the strip must show a bounded subset, not every photo").toBeLessThanOrEqual(8);
+
+  // The panel states the true total; the viewer must match it.
+  const header = await panel.innerText();
+  const stated = Number((header.match(/(\d+)\s+from\s+\d+\s+visit/) || [])[1]);
+  expect(stated, `could not read the photo count out of "${header.split("\n")[0]}"`).toBeGreaterThan(0);
+
+  await page.locator('[data-testid="now-recent-photo"]').first().click();
+  const counter = page.getByText(/^\d+\s*\/\s*\d+$/).first();
+  await expect(counter).toBeVisible({ timeout: 10_000 });
+  const dayTotal = Number((await counter.innerText()).split("/")[1].trim());
+  expect(
+    dayTotal,
+    "the day's viewer must hold every photo the panel counted, not just the tiles on screen",
+  ).toBe(stated);
+
+  // A cross-job viewer that does not say which job is showing is a wall of
+  // identical lawns. The caption carries the property.
+  const captioned = await page.evaluate(() => {
+    const lines = document.body.innerText.split("\n").map((s) => s.trim()).filter(Boolean);
+    const i = lines.findIndex((s) => /^\d+\s*\/\s*\d+$/.test(s));
+    return i > 0 ? lines[i - 1] : null;
+  });
+  expect(captioned, "each photo in the day's viewer must name its property and time").toMatch(/\S+\s+·\s+\S+/);
+
+  await page.keyboard.press("Escape");
+  await expect(counter).toBeHidden({ timeout: 5_000 });
+
+  // AND THE ROW VIEWER IS STILL THE NARROW ONE. If this ever equals
+  // dayTotal, the two surfaces have been wired to the same list.
+  const visitPhoto = page.locator('[data-testid="now-visit-photo"]').first();
+  if ((await visitPhoto.count()) > 0) {
+    await visitPhoto.click();
+    const c2 = page.getByText(/^\d+\s*\/\s*\d+$/).first();
+    await expect(c2).toBeVisible({ timeout: 10_000 });
+    const visitTotal = Number((await c2.innerText()).split("/")[1].trim());
+    expect(
+      visitTotal,
+      `a visit-row photo opened ${visitTotal} photos and the whole day holds ${dayTotal} — ` +
+        "the row viewer must stay scoped to its own visit",
+    ).toBeLessThan(dayTotal);
+    await page.keyboard.press("Escape");
+  }
+});

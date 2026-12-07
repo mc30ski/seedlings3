@@ -70,12 +70,18 @@ const STALE_MS = 3 * 60_000;
  *  "2h 14m" to "2h 15m" and nothing else, which is the distinction the
  *  no-polling rule draws. The board's own figures are only ever re-read on
  *  mount, on the refresh control, or when this tab becomes visible again. */
+/** How many of the day's photos the strip shows before the "+N" tile. A
+ *  glance, not a gallery — the viewer behind it holds the rest. */
+const RECENT_PHOTO_TILES = 8;
+
 const CLOCK_TICK_MS = 30_000;
 
 export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
   const [board, setBoard] = useState<NowBoard | null>(null);
   /** The visit whose photos the viewer is open on, and where in them. */
-  const [viewer, setViewer] = useState<{ photos: { url: string }[]; index: number } | null>(null);
+  const [viewer, setViewer] = useState<
+    { photos: { url: string; caption?: string | null }[]; index: number } | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState<number>(() => Date.now());
@@ -173,6 +179,30 @@ export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
     setTimeout(() => window.dispatchEvent(new CustomEvent(dest.event)), 100);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /**
+   * Open the day's viewer at one photo.
+   *
+   * CAPTIONED, unlike the per-visit viewer. On a visit row the picture's
+   * job is obvious from the row it hangs under; here the viewer pages
+   * across every job of the day, and one mown lawn looks much like
+   * another. Without the caption a reader can page through twenty photos
+   * and not be able to say which property any of them is.
+   */
+  const openDayViewer = useCallback(
+    (index: number) => {
+      const all = board?.recentPhotos ?? [];
+      if (all.length === 0) return;
+      setViewer({
+        index: Math.min(index, all.length - 1),
+        photos: all.map((p) => ({
+          url: p.url,
+          caption: [p.client, p.place, fmtClockTime(p.takenAt)].filter(Boolean).join(" · "),
+        })),
+      });
+    },
+    [board?.recentPhotos],
+  );
 
   const canStartWork = scope.can("work.claim") && canSeeTab("home", scope.can);
 
@@ -796,6 +826,91 @@ export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
           </VStack>
         </Card.Body>
       </Card.Root>
+
+      {/* ── Today's photos ──────────────────────────────────────────────
+          WHAT THE DAY ACTUALLY LOOKED LIKE, across every job.
+
+          The same pictures already hang on their own visit rows above.
+          This is not a duplicate so much as the other question: a row
+          answers "what did this visit look like", and somebody watching
+          the company rather than a visit wants "what has been happening",
+          newest first, without reading down a list to find it.
+
+          The strip shows a handful; the viewer behind it pages through
+          every photo of the day. That is the difference from the row
+          thumbnails, whose viewer deliberately stays inside one visit —
+          each viewer's range matches the thing you clicked on. */}
+      {board.recentPhotos !== undefined && (
+        <Card.Root variant="outline" data-testid="now-recent-photos">
+          <Card.Body px={3} py={2}>
+            <VStack align="stretch" gap={2}>
+              <HStack gap={2} wrap="wrap">
+                <Text fontSize="sm" fontWeight="semibold">Today&rsquo;s photos</Text>
+                {board.recentPhotos.length > 0 && (
+                  <Text fontSize="xs" color="fg.muted">
+                    {board.recentPhotos.length} from {new Set(board.recentPhotos.map((p) => p.occurrenceId)).size}{" "}
+                    {new Set(board.recentPhotos.map((p) => p.occurrenceId)).size === 1 ? "visit" : "visits"}
+                  </Text>
+                )}
+              </HStack>
+
+              {/* EMPTY IS A SENTENCE, NOT A HIDDEN PANEL. Early on a working
+                  day there are genuinely none, and a panel that vanishes
+                  reads as a feature that is broken rather than a morning
+                  that has not happened yet. */}
+              {board.recentPhotos.length === 0 ? (
+                <Text fontSize="sm" color="fg.muted">
+                  No photos yet today — they appear as visits are finished.
+                </Text>
+              ) : (
+                <HStack gap={1} wrap="wrap">
+                  {board.recentPhotos.slice(0, RECENT_PHOTO_TILES).map((ph, idx) => (
+                    <Box
+                      key={ph.id}
+                      as="img"
+                      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                      {...({
+                        src: ph.url,
+                        alt: `${ph.client ?? "Visit"} — ${ph.place}`,
+                        loading: "lazy",
+                      } as any)}
+                      boxSize="72px"
+                      objectFit="cover"
+                      borderRadius="sm"
+                      borderWidth="1px"
+                      borderColor="border.muted"
+                      bg="bg.muted"
+                      cursor="zoom-in"
+                      onClick={() => openDayViewer(idx)}
+                      data-testid="now-recent-photo"
+                    />
+                  ))}
+                  {board.recentPhotos.length > RECENT_PHOTO_TILES && (
+                    <Box
+                      display="flex"
+                      alignItems="center"
+                      justifyContent="center"
+                      boxSize="72px"
+                      borderRadius="sm"
+                      borderWidth="1px"
+                      borderColor="border.muted"
+                      bg="bg.muted"
+                      fontSize="xs"
+                      color="fg.muted"
+                      cursor="zoom-in"
+                      title={`View all ${board.recentPhotos.length} photos from today`}
+                      onClick={() => openDayViewer(RECENT_PHOTO_TILES)}
+                      data-testid="now-recent-photo-more"
+                    >
+                      +{board.recentPhotos.length - RECENT_PHOTO_TILES}
+                    </Box>
+                  )}
+                </HStack>
+              )}
+            </VStack>
+          </Card.Body>
+        </Card.Root>
+      )}
 
       {/* ── Out right now ───────────────────────────────────────────────────
           DELIBERATELY NOT NARROWED, and labelled so. A vehicle and a piece

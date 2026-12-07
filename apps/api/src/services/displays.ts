@@ -432,8 +432,29 @@ export type PrivateBoard = {
   counts: { done: number; inProgress: number; remaining: number; total: number };
   attention: { kind: string; label: string; detail: string }[];
   /** TODAY'S finished work only — not the public wall's trailing week. Same
-   *  shape as the public board's so one tile component serves both. */
+   *  shape as the public board's so one tile component serves both.
+   *  DISPLAY-TOKEN URLs: only a paired screen can fetch these. */
   photos: { id: string; url: string; takenAt: string }[];
+  /**
+   * THE DAY'S PHOTOS AS ONE STRIP, newest first, across every job — the
+   * same pictures as `photos`, with URLs a signed-in caller can actually
+   * fetch and the context a cross-job viewer needs to say whose lawn it is
+   * looking at. Populated only when `BoardScope.signedPhotoUrls` is set, so
+   * a wall display never receives it.
+   *
+   * Distinct from `BoardJob.photos`, which answers "what did THIS visit
+   * look like" and is capped per visit. This answers "what has the company
+   * been doing today" and is not.
+   */
+  recentPhotos?: {
+    id: string;
+    url: string;
+    takenAt: string;
+    /** So a tile can open the visit it came from. */
+    occurrenceId: string;
+    client: string | null;
+    place: string;
+  }[];
   weather: BoardWeather;
 };
 
@@ -683,7 +704,32 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
       // photo came from, and `r2Key` so a signed-in caller can be given a
       // URL it can actually fetch. Neither leaves the server unless
       // `signedPhotoUrls` is set.
-      select: { id: true, createdAt: true, occurrenceId: true, r2Key: true },
+      //
+      // The client and place ride along for the FLAT strip's sake. On a
+      // per-visit row the photo's job is obvious from the row above it; in
+      // a viewer that pages across every job of the day it is not, and an
+      // unlabelled lawn is indistinguishable from any other lawn.
+      select: {
+        id: true,
+        createdAt: true,
+        occurrenceId: true,
+        r2Key: true,
+        occurrence: {
+          select: {
+            job: {
+              select: {
+                property: {
+                  select: {
+                    street1: true,
+                    city: true,
+                    client: { select: { displayName: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     }),
   ]);
 
@@ -702,17 +748,42 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
   // only payload, which is why the caps above exist at all.
   const PHOTOS_PER_VISIT = 16;
   const photosByOccurrence = new Map<string, { id: string; url: string; takenAt: string }[]>();
+  let recentPhotos: PrivateBoard["recentPhotos"];
   if (scope.signedPhotoUrls) {
-    for (const p of todayPhotos) {
+    // SIGN EACH PHOTO ONCE, then build both shapes from the same URLs.
+    //
+    // The same photo appears twice on this board on purpose — once on the
+    // visit it belongs to, once in the day's strip — and they are different
+    // questions ("what did this visit look like" / "what has the company
+    // been doing today"). They are not two sets, though, and signing the
+    // same key twice would be two different URLs for one image: two cache
+    // entries in the browser, two downloads, and a viewer that re-fetches a
+    // picture already on screen.
+    const signed = await Promise.all(
+      todayPhotos.map(async (p) => ({ p, url: await getDownloadUrl(p.r2Key) })),
+    );
+
+    for (const { p, url } of signed) {
       const list = photosByOccurrence.get(p.occurrenceId) ?? [];
       if (list.length >= PHOTOS_PER_VISIT) continue;
-      list.push({
-        id: p.id,
-        url: await getDownloadUrl(p.r2Key),
-        takenAt: p.createdAt.toISOString(),
-      });
+      list.push({ id: p.id, url, takenAt: p.createdAt.toISOString() });
       photosByOccurrence.set(p.occurrenceId, list);
     }
+
+    // THE DAY'S STRIP — every photo, newest first, across every job.
+    //
+    // Deliberately NOT capped per visit the way the rows are: this is the
+    // "what has been happening" view, and a visit that was photographed
+    // twenty times is exactly the thing an overseer would want to page
+    // through. The query's own `take` is the only ceiling.
+    recentPhotos = signed.map(({ p, url }) => ({
+      id: p.id,
+      url,
+      takenAt: p.createdAt.toISOString(),
+      occurrenceId: p.occurrenceId,
+      client: p.occurrence?.job?.property?.client?.displayName ?? null,
+      place: shortPlace(p.occurrence?.job?.property),
+    }));
   }
 
   const titleOf = (o: (typeof occurrences)[number]) =>
@@ -867,6 +938,7 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
       url: `/api/public/display/photo/${p.id}`,
       takenAt: p.createdAt.toISOString(),
     })),
+    ...(recentPhotos ? { recentPhotos } : {}),
     attention,
     weather,
   };

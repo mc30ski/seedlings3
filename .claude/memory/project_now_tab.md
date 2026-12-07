@@ -283,3 +283,42 @@ the number.* Until there is a destination, "independently reasonable" is
 indistinguishable from "agrees with the rest of the app". Three separate
 divergences had been sitting in one count, all invisible while nothing could
 be pressed. See [[feedback_mutation_test_every_gate]].
+
+## 2026-12-06: Today's photos — the day as one strip
+
+A panel under the visit list: the day's photos across EVERY job, newest
+first, 8 tiles + a `+N`. **Two photo surfaces now, with deliberately
+different viewer ranges** — a visit-row thumbnail opens that visit; a strip
+tile opens the whole day. Each viewer matches what was clicked. The e2e
+asserts the row viewer's total stays strictly BELOW the day's, because
+wiring both to one list looks fine on screen and silently answers the wrong
+question in one of the two places.
+
+- **Not a second query.** It is the same `todayPhotos` result the rows group
+  from, so each photo is **signed ONCE** and both shapes share the URL.
+  Signing twice = one image with two URLs = two cache entries, two
+  downloads, and a viewer re-fetching a picture already on screen.
+- **Captions (client · place · time) only on the day's viewer.** On a row the
+  job is obvious from the row above; across jobs one mown lawn is any lawn.
+- **Empty is a sentence, not a hidden panel** — "No photos yet today". A
+  panel that vanishes reads as broken rather than as a morning that has not
+  happened yet.
+- Scope inherited unchanged: today, finished visits, `hiddenFromPublicAt:
+  null`, portfolio-narrowed. `recentPhotos` is behind `signedPhotoUrls`, so
+  the wall display never receives it (verified: absent).
+
+## THE DEV PHOTO BUCKET EMPTIES ITSELF — it is NOT a one-time fix
+
+The `photos` R2 bucket carries an **auto-delete lifecycle rule**. The
+placeholder objects uploaded 2026-11-21 were gone by 2026-12-06 and every
+thumbnail 404'd again — the same symptom that burned three sessions before
+the bucket was first found empty.
+
+**This will keep happening.** When Now/the wall show broken or missing
+images, the bucket has been swept; re-run
+`npx tsx scripts/seed-photo-objects.ts <dir-of-jpegs>` from `apps/api`. The
+README said "run it once per machine" — I wrote that, it was wrong, and it
+is corrected there now. Seed rows survive; only the bytes are reaped.
+
+Standing option, not taken: fold a best-effort upload into `db:seed` so it
+self-heals, at the cost of coupling seeding to R2 credentials.
