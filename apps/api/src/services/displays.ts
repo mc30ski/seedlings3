@@ -436,15 +436,17 @@ export type PrivateBoard = {
    *  DISPLAY-TOKEN URLs: only a paired screen can fetch these. */
   photos: { id: string; url: string; takenAt: string }[];
   /**
-   * THE DAY'S PHOTOS AS ONE STRIP, newest first, across every job — the
-   * same pictures as `photos`, with URLs a signed-in caller can actually
-   * fetch and the context a cross-job viewer needs to say whose lawn it is
-   * looking at. Populated only when `BoardScope.signedPhotoUrls` is set, so
-   * a wall display never receives it.
+   * THE LATEST PHOTOS AS ONE STRIP, newest first, across every job and
+   * ANY day — with URLs a signed-in caller can actually fetch and the
+   * context a cross-job viewer needs to say whose lawn it is looking at.
+   * Populated only when `BoardScope.signedPhotoUrls` is set, so a wall
+   * display never receives it.
    *
-   * Distinct from `BoardJob.photos`, which answers "what did THIS visit
-   * look like" and is capped per visit. This answers "what has the company
-   * been doing today" and is not.
+   * NOT bounded by today, unlike everything else on this board, and that
+   * is the point: it shipped today-bounded and said "no photos yet today"
+   * on an afternoon when yesterday's were the newest work in the system.
+   * Distinct from `BoardJob.photos`, which answers "what did THIS visit,
+   * today, look like" and is capped per visit.
    */
   recentPhotos?: {
     id: string;
@@ -455,6 +457,10 @@ export type PrivateBoard = {
     client: string | null;
     place: string;
   }[];
+  /** WHICH DAY `recentPhotos` settled on. The panel must say so out loud —
+   *  a strip of yesterday's work under a heading that implies this morning
+   *  is a quieter version of the bug this fallback exists to fix. */
+  recentPhotosDay?: "today" | "yesterday" | "none";
   weather: BoardWeather;
 };
 
@@ -489,6 +495,11 @@ export type PublicBoard = {
  *  field state, and a board that showed it as outstanding would have the crew
  *  chasing a job they already finished. */
 const DONE_STATUSES = ["COMPLETED", "PENDING_PAYMENT", "CLOSED"] as const;
+
+/** Ceiling on the recent-photos strip's pool (today plus, if today is
+ *  empty, yesterday). Deep enough to page through a real day's work,
+ *  shallow enough that the payload stays a strip rather than an archive. */
+const LATEST_PHOTO_POOL = 120;
 
 /** NEVER OVERDUE — mirrored, value for value, from `NEVER_OVERDUE_STATUSES`
  *  in `apps/web/src/lib/overdueRule.ts`, which is the app's canonical answer
@@ -577,7 +588,7 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
   const dayStart = etMidnight(dateKey);
   const dayEnd = etEndOfDay(dateKey);
 
-  const [workdays, occurrences, overdue, vehicleTrips, checkouts, weather, todayPhotos] = await Promise.all([
+  const [workdays, occurrences, overdue, vehicleTrips, checkouts, weather, todayPhotos, latestPhotos] = await Promise.all([
     prisma.workerWorkday.findMany({
       where: { workdayDate: dateKey, endedAt: null },
       include: {
@@ -731,6 +742,62 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
         },
       },
     }),
+    // TODAY'S PHOTOS, FALLING BACK TO YESTERDAY'S — a SEPARATE query from
+    // the per-visit one above, and anchored differently.
+    //
+    // It shipped sharing that query and was wrong in production on day
+    // one: the board said "No photos yet today" on an afternoon when the
+    // newest work photos were a day old and plainly visible to the
+    // customer. Both statements were true; only one was useful.
+    //
+    // TWO DIFFERENCES FROM THE ROWS' QUERY, both deliberate:
+    //
+    //  1. Anchored on when the PHOTO WAS TAKEN, not on the visit's
+    //     scheduled date. A visit booked last week and finished this
+    //     morning was photographed today, and "what happened today" means
+    //     the former. The rows anchor on the visit date because a row IS a
+    //     visit on today's board.
+    //  2. Reaches back one day. A business that does not finish a job
+    //     every single day — ours does not, especially in winter — has an
+    //     empty strip on most days under a today-only filter.
+    //
+    // ONE DAY AND NO FURTHER, by instruction, and the payload says which
+    // day it settled on so the panel can label it rather than passing
+    // yesterday's work off as this morning's. Anything older is not "what
+    // is happening"; that is what the Jobs tab is for.
+    prisma.jobOccurrencePhoto.findMany({
+      where: {
+        hiddenFromPublicAt: null,
+        createdAt: { gte: etMidnight(etAddDays(dateKey, -1)), lte: dayEnd },
+        occurrence: withPortfolio<Prisma.JobOccurrenceWhereInput>(
+          { status: { in: [...DONE_STATUSES] }, ...NON_JOB_WORKFLOW_EXCLUSION },
+          scope.occurrenceWhere ?? {},
+        ),
+      },
+      orderBy: { createdAt: "desc" },
+      take: LATEST_PHOTO_POOL,
+      select: {
+        id: true,
+        createdAt: true,
+        occurrenceId: true,
+        r2Key: true,
+        occurrence: {
+          select: {
+            job: {
+              select: {
+                property: {
+                  select: {
+                    street1: true,
+                    city: true,
+                    client: { select: { displayName: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
   ]);
 
   // PER-VISIT PHOTOS, for the signed-in board only.
@@ -749,6 +816,7 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
   const PHOTOS_PER_VISIT = 16;
   const photosByOccurrence = new Map<string, { id: string; url: string; takenAt: string }[]>();
   let recentPhotos: PrivateBoard["recentPhotos"];
+  let recentPhotosDay: PrivateBoard["recentPhotosDay"];
   if (scope.signedPhotoUrls) {
     // SIGN EACH PHOTO ONCE, then build both shapes from the same URLs.
     //
@@ -759,26 +827,45 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
     // same key twice would be two different URLs for one image: two cache
     // entries in the browser, two downloads, and a viewer that re-fetches a
     // picture already on screen.
-    const signed = await Promise.all(
-      todayPhotos.map(async (p) => ({ p, url: await getDownloadUrl(p.r2Key) })),
-    );
+    // The two pools overlap heavily — today's photos are usually also the
+    // latest ones — so sign the UNION by photo id. Same reason as before:
+    // two signatures of one key are two URLs for one image, which is two
+    // cache entries and two downloads of a picture already on screen.
+    const urlById = new Map<string, string>();
+    for (const ph of [...todayPhotos, ...latestPhotos]) {
+      if (urlById.has(ph.id)) continue;
+      urlById.set(ph.id, await getDownloadUrl(ph.r2Key));
+    }
 
-    for (const { p, url } of signed) {
+    for (const p of todayPhotos) {
       const list = photosByOccurrence.get(p.occurrenceId) ?? [];
       if (list.length >= PHOTOS_PER_VISIT) continue;
-      list.push({ id: p.id, url, takenAt: p.createdAt.toISOString() });
+      list.push({ id: p.id, url: urlById.get(p.id)!, takenAt: p.createdAt.toISOString() });
       photosByOccurrence.set(p.occurrenceId, list);
     }
 
-    // THE DAY'S STRIP — every photo, newest first, across every job.
+    // TODAY IF THERE IS ANY, ELSE YESTERDAY — never a mix of the two.
     //
-    // Deliberately NOT capped per visit the way the rows are: this is the
-    // "what has been happening" view, and a visit that was photographed
-    // twenty times is exactly the thing an overseer would want to page
-    // through. The query's own `take` is the only ceiling.
-    recentPhotos = signed.map(({ p, url }) => ({
+    // A strip blending both would be the worst of the options: the reader
+    // cannot tell which pictures are from this morning without opening
+    // each one, and "3 photos" over two days answers no question anybody
+    // asked. So it is one day or the other, and `recentPhotosDay` says
+    // which so the panel can label it.
+    //
+    // The partition is done HERE rather than in SQL because it takes a
+    // second query to discover that today is empty, and the two days
+    // together are one cheap read.
+    const todaysCutoff = dayStart;
+    const fromToday = latestPhotos.filter((ph) => ph.createdAt >= todaysCutoff);
+    const chosen = fromToday.length > 0 ? fromToday : latestPhotos;
+    recentPhotosDay = fromToday.length > 0 ? "today" : chosen.length > 0 ? "yesterday" : "none";
+
+    // Not capped per visit the way the rows are: this is the "what has the
+    // crew been photographing" view, and a visit photographed twenty times
+    // is exactly what an overseer would want to page through.
+    recentPhotos = chosen.map((p) => ({
       id: p.id,
-      url,
+      url: urlById.get(p.id)!,
       takenAt: p.createdAt.toISOString(),
       occurrenceId: p.occurrenceId,
       client: p.occurrence?.job?.property?.client?.displayName ?? null,
@@ -938,7 +1025,7 @@ export async function buildPrivateBoard(scope: BoardScope = {}): Promise<Private
       url: `/api/public/display/photo/${p.id}`,
       takenAt: p.createdAt.toISOString(),
     })),
-    ...(recentPhotos ? { recentPhotos } : {}),
+    ...(recentPhotos ? { recentPhotos, recentPhotosDay } : {}),
     attention,
     weather,
   };

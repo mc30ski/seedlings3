@@ -169,7 +169,7 @@ The viewer is read-only on purpose: the jobs card's own viewer carries Delete
 and a public-visibility toggle, and neither belongs on a tab that opens for
 people who hold neither capability.
 
-## Today's photos — the day as one strip
+## Recent photos — today's, else yesterday's
 
 A panel under the visit list showing the most recent photos across **every**
 job of the day, newest first, with a `+N` tile for the rest.
@@ -197,12 +197,38 @@ each photo is **signed once** and both shapes share the URL. Signing twice
 would give one image two URLs: two browser cache entries, two downloads, and
 a viewer that re-fetches a picture already on screen.
 
-**Scope is today, finished work only** — inherited from the existing query,
-along with `hiddenFromPublicAt: null` and the portfolio narrowing. Early in
-the day there are genuinely none, and the panel then says
-*"No photos yet today — they appear as visits are finished"* rather than
-disappearing: a panel that vanishes reads as a broken feature rather than a
-morning that has not happened yet.
+### Today's, else yesterday's — and never older
+
+**This is the one thing on the board that is allowed to look past today,
+and it shipped without that and was wrong on day one.** In production the
+panel read *"No photos yet today"* on an afternoon when the newest work
+photos were a day old and plainly visible to the customer in their own
+portal. The statement was true and useless.
+
+The rule now: show today's photos if there are any; otherwise yesterday's;
+never anything older. A business that does not finish a job every single
+day — this one does not, especially in winter — has an empty strip on most
+days under a today-only filter. Reaching back further is not "what is
+happening"; that is what the Jobs tab is for.
+
+**It is anchored on when the PHOTO was taken, not on the visit's date** —
+the other difference from the rows. A visit booked last week and finished
+this morning was photographed today, and "what happened today" means the
+former. The rows anchor on the visit date because a row *is* a visit on
+today's board.
+
+**The panel names the day it is showing** (`recentPhotosDay`, decided by
+the server because the ET day boundary is the server's to own). Yesterday's
+work under a heading implying this morning is the quieter form of the same
+bug. It is never a mix of the two days: a blended strip means the reader
+cannot tell which pictures are from this morning without opening each one.
+
+With neither day's photos, the panel says *"No photos today or yesterday —
+they appear as visits are finished"* rather than disappearing: a panel that
+vanishes reads as a broken feature rather than a quiet couple of days.
+
+`hiddenFromPublicAt: null`, finished visits only and the portfolio
+narrowing all still apply.
 
 ## Rows open the visit
 

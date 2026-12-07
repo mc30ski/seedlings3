@@ -69,11 +69,12 @@ export type NowBoard = {
   equipmentOut: { id: string; name: string; holder: string }[];
   counts: { done: number; inProgress: number; remaining: number; total: number };
   attention: { kind: string; label: string; detail: string }[];
-  /** TODAY'S PHOTOS AS ONE STRIP, newest first, across every job. The same
-   *  pictures that hang on the visit rows, arranged by the other question:
-   *  not "what did this visit look like" but "what has the company been
-   *  doing today". Absent — not empty — for a caller the server did not
-   *  sign URLs for, which on this tab never happens. */
+  /** THE RECENT PHOTOS STRIP, newest first, across every job — today's if
+   *  there are any, otherwise yesterday's, and never older than that.
+   *  Anchored on when the photo was TAKEN, unlike the visit rows, which
+   *  are anchored on the visit's own date. Absent — not empty — for a
+   *  caller the server did not sign URLs for, which on this tab never
+   *  happens. */
   recentPhotos?: {
     id: string;
     url: string;
@@ -82,6 +83,11 @@ export type NowBoard = {
     client: string | null;
     place: string;
   }[];
+  /** Which day the strip settled on. Read it rather than re-deriving the
+   *  answer from `takenAt`: the server owns the ET day boundary, and a
+   *  second opinion computed in the browser's zone is how this sort of
+   *  thing drifts by a day. */
+  recentPhotosDay?: "today" | "yesterday" | "none";
 };
 
 /** Statuses that mean the visit is finished as far as the field is
