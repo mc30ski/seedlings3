@@ -404,6 +404,16 @@ test("the day's photo strip opens a viewer spanning every job", async ({ page })
   // The strip is a glance, not the gallery.
   expect(tiles, "the strip must show a bounded subset, not every photo").toBeLessThanOrEqual(8);
 
+  // THE PANEL NAMES THE DAY IT IS SHOWING. The strip falls back to
+  // yesterday when nothing has been photographed today, and a strip of
+  // yesterday's work under a heading implying this morning is the quieter
+  // form of the bug that fallback exists to fix — it shipped saying "No
+  // photos yet today" while yesterday's were the newest in the system.
+  await expect(
+    panel.getByText(/^(Today's|Yesterday's) photos$/),
+    "the panel must say which day's photos these are",
+  ).toBeVisible();
+
   // The panel states the true total; the viewer must match it.
   const header = await panel.innerText();
   const stated = Number((header.match(/(\d+)\s+from\s+\d+\s+visit/) || [])[1]);

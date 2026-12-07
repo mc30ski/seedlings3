@@ -49,3 +49,26 @@ misdiagnosis and fall back to full runs because of it.
 
 See also [[feedback-run-tests-trigger]], [[reference-playwright-setup]],
 [[reference-build-gates-roster]].
+
+## SEED DATA CAN AGREE WITH A WRONG RULE (2026-12-06)
+
+The Now tab's photo strip was verified green in dev — build gate, 8/8
+Playwright, driven in a browser — and was useless in production on its
+first day. It filtered on the visit's scheduled date where it should have
+used the photo's date, and scoped to today where "latest" was asked for.
+
+**The dev seed could not tell the difference.** Every seeded finished visit
+has `startAt` today *and* photos created today, so visit-date and
+photo-date are the same number, and the empty-today case never occurs.
+Every test agreed with the code because the fixture agreed with the bug.
+
+Production had the answer and it took one read: zero photos today, nine
+yesterday. **Before building anything whose behaviour depends on the shape
+of real data — date windows, fallbacks, "latest N", empty states — read
+production first.** Reads are always allowed. A green suite over a fixture
+that cannot produce the failing case is not evidence.
+
+Corollary for the fix: to test a branch the seed cannot reach, deform dev
+into the failing shape (here, shift photo `createdAt` back a day), run the
+real code path, then reseed. Do not settle for replicating the logic in a
+test script — that tests the replica.

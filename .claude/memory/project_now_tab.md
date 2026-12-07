@@ -284,7 +284,40 @@ indistinguishable from "agrees with the rest of the app". Three separate
 divergences had been sitting in one count, all invisible while nothing could
 be pressed. See [[feedback_mutation_test_every_gate]].
 
-## 2026-12-06: Today's photos — the day as one strip
+## 2026-12-06: Recent photos strip — AND IT SHIPPED WRONG, read this first
+
+**The bug I shipped:** the strip was scoped to TODAY, and in production on
+its first day it said "No photos yet today" on an afternoon when the newest
+work photos were a day old and visible to the customer in their own portal.
+True and useless. The operator reported it as a total failure; the query was
+in fact correct.
+
+**Two separate mistakes, worth keeping apart:**
+
+1. **Scope.** They asked for "the LATEST client pictures"; I built "today's"
+   because the tab is a today board and the existing query was today-scoped.
+   I flagged the assumption and still got it wrong — *flagging an assumption
+   is not the same as checking it against production data.* One prod read
+   before building would have shown zero photos today and nine yesterday.
+2. **Anchor.** The strip originally filtered on the OCCURRENCE's `startAt`,
+   not the photo's `createdAt`. A visit booked last week and finished this
+   morning is photographed TODAY; "what happened today" means the photo's
+   date. The rows legitimately anchor on the visit date — a row IS a visit
+   on today's board — so the two queries cannot share a window.
+
+**The rule now, by the operator's instruction:** today's photos if any, else
+yesterday's, **never older**. `recentPhotosDay: "today"|"yesterday"|"none"`
+ships with the payload and the panel heading says which — yesterday's work
+under a heading implying this morning is the quieter form of the same bug.
+Never a mix of two days.
+
+**Why the dev seed hid it:** every seeded finished visit has `startAt` today
+AND photos created today, so visit-date and photo-date are indistinguishable
+and the fallback branch never runs. To exercise it, shift today's photo
+`createdAt` back a day in dev, run the builder, then reseed — that is how
+the fallback was actually proven (`day=yesterday`, 35 photos, one day).
+
+## 2026-12-06: the strip itself
 
 A panel under the visit list: the day's photos across EVERY job, newest
 first, 8 tiles + a `+N`. **Two photo surfaces now, with deliberately

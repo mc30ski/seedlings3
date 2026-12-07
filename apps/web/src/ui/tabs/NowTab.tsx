@@ -197,11 +197,17 @@ export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
         index: Math.min(index, all.length - 1),
         photos: all.map((p) => ({
           url: p.url,
-          caption: [p.client, p.place, fmtClockTime(p.takenAt)].filter(Boolean).join(" · "),
+          caption: [
+            p.client,
+            p.place,
+            `${board?.recentPhotosDay === "yesterday" ? "yesterday " : ""}${fmtClockTime(p.takenAt)}`,
+          ]
+            .filter(Boolean)
+            .join(" · "),
         })),
       });
     },
-    [board?.recentPhotos],
+    [board?.recentPhotos, board?.recentPhotosDay],
   );
 
   const canStartWork = scope.can("work.claim") && canSeeTab("home", scope.can);
@@ -845,11 +851,21 @@ export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
           <Card.Body px={3} py={2}>
             <VStack align="stretch" gap={2}>
               <HStack gap={2} wrap="wrap">
-                <Text fontSize="sm" fontWeight="semibold">Today&rsquo;s photos</Text>
+                {/* THE HEADING NAMES THE DAY. Yesterday's work under a
+                    heading that implies this morning is a quieter version
+                    of the bug this fallback exists to fix — and the whole
+                    point of the panel is telling an observer what has just
+                    happened, which is worthless if the day is a guess.
+                    `recentPhotosDay` comes from the server because the ET
+                    day boundary is the server's to decide. */}
+                <Text fontSize="sm" fontWeight="semibold">
+                  {board.recentPhotosDay === "yesterday" ? "Yesterday's photos" : "Today's photos"}
+                </Text>
                 {board.recentPhotos.length > 0 && (
                   <Text fontSize="xs" color="fg.muted">
                     {board.recentPhotos.length} from {new Set(board.recentPhotos.map((p) => p.occurrenceId)).size}{" "}
                     {new Set(board.recentPhotos.map((p) => p.occurrenceId)).size === 1 ? "visit" : "visits"}
+                    {board.recentPhotosDay === "yesterday" && " — nothing photographed yet today"}
                   </Text>
                 )}
               </HStack>
@@ -860,7 +876,7 @@ export default function NowTab({ scope, onOpenMyDay, onOpenJobs }: Props) {
                   that has not happened yet. */}
               {board.recentPhotos.length === 0 ? (
                 <Text fontSize="sm" color="fg.muted">
-                  No photos yet today — they appear as visits are finished.
+                  No photos today or yesterday — they appear as visits are finished.
                 </Text>
               ) : (
                 <HStack gap={1} wrap="wrap">
