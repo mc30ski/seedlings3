@@ -69,6 +69,19 @@ export type NowBoard = {
   equipmentOut: { id: string; name: string; holder: string }[];
   counts: { done: number; inProgress: number; remaining: number; total: number };
   attention: { kind: string; label: string; detail: string }[];
+  /** TODAY'S PHOTOS AS ONE STRIP, newest first, across every job. The same
+   *  pictures that hang on the visit rows, arranged by the other question:
+   *  not "what did this visit look like" but "what has the company been
+   *  doing today". Absent — not empty — for a caller the server did not
+   *  sign URLs for, which on this tab never happens. */
+  recentPhotos?: {
+    id: string;
+    url: string;
+    takenAt: string;
+    occurrenceId: string;
+    client: string | null;
+    place: string;
+  }[];
 };
 
 /** Statuses that mean the visit is finished as far as the field is

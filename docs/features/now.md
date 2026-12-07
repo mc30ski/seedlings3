@@ -169,6 +169,41 @@ The viewer is read-only on purpose: the jobs card's own viewer carries Delete
 and a public-visibility toggle, and neither belongs on a tab that opens for
 people who hold neither capability.
 
+## Today's photos — the day as one strip
+
+A panel under the visit list showing the most recent photos across **every**
+job of the day, newest first, with a `+N` tile for the rest.
+
+**There are now two photo surfaces on this tab and their viewers have
+deliberately different ranges:**
+
+| Clicked | Viewer holds |
+|---|---|
+| a thumbnail on a visit row | that visit's photos |
+| a tile in Today's photos | every photo of the day, across all jobs |
+
+Each viewer's range matches the thing that was clicked. Wiring both to one
+list would look right on screen and quietly answer the wrong question in one
+of the two places, so `now-board-owner.spec.ts` asserts the row viewer's
+total stays strictly below the day's.
+
+**The day's viewer captions each photo** with client · place · time. On a
+visit row the picture's job is obvious from the row above it; in a viewer
+paging across every job, one mown lawn is indistinguishable from another.
+
+**Same pictures, different question.** The strip is not a second query — it
+is the same `todayPhotos` result the rows are grouped from, which is why
+each photo is **signed once** and both shapes share the URL. Signing twice
+would give one image two URLs: two browser cache entries, two downloads, and
+a viewer that re-fetches a picture already on screen.
+
+**Scope is today, finished work only** — inherited from the existing query,
+along with `hiddenFromPublicAt: null` and the portfolio narrowing. Early in
+the day there are genuinely none, and the panel then says
+*"No photos yet today — they appear as visits are finished"* rather than
+disappearing: a panel that vanishes reads as a broken feature rather than a
+morning that has not happened yet.
+
 ## Rows open the visit
 
 Every row — visits and office rows alike — opens that occurrence on Jobs,

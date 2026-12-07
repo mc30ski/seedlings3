@@ -250,9 +250,15 @@ cd apps/api
 npx tsx scripts/seed-photo-objects.ts <dir-of-jpegs>   # files named 00.jpg … 07.jpg
 ```
 
-The script refuses any bucket whose name does not end in `-dev`. Run it once
-per machine; reseeding afterwards is not necessary, because only the rows are
-recreated.
+The script refuses any bucket whose name does not end in `-dev`. Reseeding
+afterwards is not necessary, because only the rows are recreated.
+
+**You will need to run it again periodically.** The `photos` bucket carries an
+auto-delete lifecycle rule (see the bucket table above), which reaps these
+placeholder objects along with everything else — observed emptying itself
+within about two weeks. So this is not a once-per-machine step: when the
+symptoms below reappear, the bucket has simply been swept again. Re-run the
+script; nothing else is wrong.
 
 **Symptoms of skipping it**, none of which name the real cause:
 
